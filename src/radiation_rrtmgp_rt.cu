@@ -1475,8 +1475,8 @@ void Radiation_rrtmgp_rt<TF>::exec_longwave_rt(
     const int n_lay = gd.ktot;
     const int n_lev = gd.ktot+1;
 
-    const int n_gpt = this->kdist_sw_rt->get_ngpt();
-    const int n_bnd = this->kdist_sw_rt->get_nband();
+    const int n_gpt = this->kdist_lw_rt->get_ngpt();
+    const int n_bnd = this->kdist_lw_rt->get_nband();
 
     const Bool top_at_1 = 0;
 
@@ -1528,7 +1528,7 @@ void Radiation_rrtmgp_rt<TF>::exec_longwave_rt(
     Gas_optics_rrtmgp_rt::get_col_dry(col_dry, gas_concs_gpu->get_vmr("h2o"), p_lev);
 
     // main g-point loop
-    const Array<int, 2>& band_limits_gpt(this->kdist_sw_rt->get_band_lims_gpoint());
+    const Array<int, 2>& band_limits_gpt(this->kdist_lw_rt->get_band_lims_gpoint());
 
     const Int rays_count = Int(pow(Float(2.), this->rays_count_power));
     int previous_band = 0;
@@ -1672,7 +1672,7 @@ void Radiation_rrtmgp_rt<TF>::exec_longwave_rt(
         {
             if (band > previous_band)
             {
-                aerosol_sw_rt->aerosol_optics(
+                aerosol_lw_rt->aerosol_optics(
                         band,
                         *aerosol_concs_gpu,
                         rh, p_lev,
@@ -2262,8 +2262,6 @@ void Radiation_rrtmgp_rt<TF>::exec_shortwave_rt(
             Array_gpu<Float,2> mie_cdfs_sub;
             Array_gpu<Float,3> mie_angs_sub;
 
-            const Int qrng_offset = Int(igpt - 1) + this->time_idx * Int(n_gpt);
-
             raytracer_sw.trace_rays(
                     igpt,
                     false, //no independent column
@@ -2366,6 +2364,12 @@ void Radiation_rrtmgp_rt<TF>::exec(
 
         const bool run_raytracer_sw = (liwp_max > 0 || !sw_1d_when_no_clouds) ? sw_shortwave_3d : false;
         const bool run_raytracer_lw = (liwp_max > 0 || !sw_1d_when_no_clouds) ? sw_longwave_3d : false;
+
+        const Int rng_seed = timeloop.get_itime() / idt_rad;
+        if (run_raytracer_lw)
+            raytracer_lw.set_rng_seed(rng_seed);
+        if (run_raytracer_sw)
+            raytracer_sw.set_rng_seed(rng_seed);
 
         const int nmaxh = gd.imax*gd.jmax*(gd.ktot+1);
         const int ijmax = gd.imax*gd.jmax;
@@ -2959,8 +2963,6 @@ void Radiation_rrtmgp_rt<TF>::exec(
         fields.release_tmp_g(clwp);
         fields.release_tmp_g(ciwp);
     }
-
-    ++this->time_idx;
 
     // Always add the tendency.
     add_tendency<<<gridGPU_3d, blockGPU_3d>>>(
